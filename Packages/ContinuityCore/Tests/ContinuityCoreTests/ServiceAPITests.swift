@@ -99,14 +99,28 @@ final class ServiceAPITests: XCTestCase {
         XCTAssertEqual(YouTubeDataAPI.parseISO8601Duration("PT45S"), 45)
         XCTAssertEqual(YouTubeDataAPI.parseISO8601Duration("P0D"), 0)
         XCTAssertNil(YouTubeDataAPI.parseISO8601Duration("3:33"))
+        XCTAssertEqual(YouTubeDataAPI.parseISO8601Duration("PT0S"), 0)
+        XCTAssertNil(YouTubeDataAPI.parseISO8601Duration("PT12"))   // leftover digits, no designator
+        XCTAssertNil(YouTubeDataAPI.parseISO8601Duration(""))
         // Hostile ISO hour component: n * 3600 used to overflow Int and abort.
         XCTAssertNil(YouTubeDataAPI.parseISO8601Duration("PT2562047788015216H"))
         XCTAssertNil(YouTubeDataAPI.parseISO8601Duration("PT999999999999999999S"))
+        // Finite but over the ~11.5-day Track cap must not land on a library row.
+        XCTAssertEqual(YouTubeDataAPI.parseISO8601Duration("PT277H"), 997_200)
+        XCTAssertNil(YouTubeDataAPI.parseISO8601Duration("PT278H"))
 
         let videos = """
         {"items":[{"id":"dQw4w9WgXcQ","contentDetails":{"duration":"PT3M33S"}}]}
         """
         XCTAssertEqual(YouTubeDataAPI.parseVideoDurations(Data(videos.utf8)), ["dQw4w9WgXcQ": 213])
+
+        let hostile = """
+        {"items":[
+          {"id":"aaaaaaaaaaa","contentDetails":{"duration":"PT2562047788015216H"}},
+          {"id":"bbbbbbbbbbb","contentDetails":{"duration":"PT278H"}}
+        ]}
+        """
+        XCTAssertEqual(YouTubeDataAPI.parseVideoDurations(Data(hostile.utf8)), [:])
     }
 
     // MARK: SoundCloud API
