@@ -76,4 +76,78 @@ final class YouTubeSearchTests: XCTestCase {
             }
         }
     }
+
+    // MARK: lockupViewModel search results
+    //
+    // Playlist pages already shipped lockups in 2026; search still only had `videoRenderer`
+    // fixtures. Spotify / Apple Music re-source the top YouTube hit, so a playlist shelf or
+    // an 11-char playlist id winning first place would import the wrong recording.
+
+    /// Ranked search rows as lockups: a playlist shelf sits above the actual video.
+    private let lockupSearchHTML = """
+    <script>var ytInitialData = {
+      "contents": { "twoColumnSearchResultsRenderer": { "primaryContents": { "sectionListRenderer": { "contents": [
+        { "itemSectionRenderer": { "contents": [
+          { "lockupViewModel": {
+              "contentId": "PLTHISISNOTA",
+              "contentType": "LOCKUP_CONTENT_TYPE_PLAYLIST",
+              "metadata": { "lockupMetadataViewModel": { "title": { "content": "A playlist shelf" } } }
+          } },
+          { "lockupViewModel": {
+              "contentId": "kPa7bsKwL-c",
+              "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
+              "metadata": { "lockupMetadataViewModel": { "title": { "content": "Die With A Smile" } } }
+          } },
+          { "lockupViewModel": {
+              "contentId": "dQw4w9WgXcQ",
+              "contentType": "LOCKUP_CONTENT_TYPE_VIDEO"
+          } }
+        ] } }
+      ] } } } }
+    };</script>
+    """
+
+    func testRankedLockupsSkipPlaylistsAndPickFirstVideo() {
+        XCTAssertEqual(YouTubeSearch.outcome(html: lockupSearchHTML), .found("kPa7bsKwL-c"))
+        XCTAssertEqual(YouTubeSearch.firstVideoID(html: lockupSearchHTML), "kPa7bsKwL-c")
+    }
+
+    /// Fallback walk must also skip playlist lockups — `PLAYLISTID1` is 11 chars and would
+    /// otherwise pass `isValidVideoID` if `contentType` were ignored.
+    func testFallbackFindsLockupVideoWhenRankedPathIsMissing() {
+        let html = """
+        ytInitialData = {"someNewShape":{"stuff":[
+          {"lockupViewModel":{"contentId":"PLAYLISTID1","contentType":"LOCKUP_CONTENT_TYPE_PLAYLIST"}},
+          {"lockupViewModel":{"contentId":"ZZZZZZZZZZZ","contentType":"LOCKUP_CONTENT_TYPE_VIDEO"}}
+        ]}};
+        """
+        XCTAssertEqual(YouTubeSearch.firstVideoID(html: html), "ZZZZZZZZZZZ")
+    }
+
+    func testRankedLockupsWithOnlyPlaylistsAreNoResults() {
+        let html = """
+        <script>var ytInitialData = {
+          "contents": { "twoColumnSearchResultsRenderer": { "primaryContents": { "sectionListRenderer": { "contents": [
+            { "itemSectionRenderer": { "contents": [
+              { "lockupViewModel": { "contentId": "PLTHISISNOTA", "contentType": "LOCKUP_CONTENT_TYPE_PLAYLIST" } }
+            ] } }
+          ] } } } }
+        };</script>
+        """
+        XCTAssertEqual(YouTubeSearch.outcome(html: html), .noResults)
+    }
+
+    func testInvalidLockupContentIdIsSkipped() {
+        let html = """
+        <script>var ytInitialData = {
+          "contents": { "twoColumnSearchResultsRenderer": { "primaryContents": { "sectionListRenderer": { "contents": [
+            { "itemSectionRenderer": { "contents": [
+              { "lockupViewModel": { "contentId": "short", "contentType": "LOCKUP_CONTENT_TYPE_VIDEO" } },
+              { "lockupViewModel": { "contentId": "kPa7bsKwL-c", "contentType": "LOCKUP_CONTENT_TYPE_VIDEO" } }
+            ] } }
+          ] } } } }
+        };</script>
+        """
+        XCTAssertEqual(YouTubeSearch.firstVideoID(html: html), "kPa7bsKwL-c")
+    }
 }
