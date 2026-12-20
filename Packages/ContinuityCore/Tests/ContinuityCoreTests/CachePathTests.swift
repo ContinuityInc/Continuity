@@ -11,6 +11,9 @@ final class CachePathTests: XCTestCase {
         XCTAssertFalse(CachePath.isSafeFileName(""))
         XCTAssertFalse(CachePath.isSafeFileName(".."))
         XCTAssertFalse(CachePath.isSafeFileName("."))
+        // Windows drive prefixes and embedded NULs used to pass the `/` `\\` `..` checks.
+        XCTAssertFalse(CachePath.isSafeFileName("C:escape.m4a"))
+        XCTAssertFalse(CachePath.isSafeFileName("foo\0bar.m4a"))
     }
 
     func testContainerAllowlist() {

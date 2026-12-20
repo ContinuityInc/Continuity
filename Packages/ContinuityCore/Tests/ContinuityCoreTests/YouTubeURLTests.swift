@@ -36,6 +36,14 @@ final class YouTubeURLTests: XCTestCase {
         XCTAssertEqual(YouTubeURL.videoID(from: "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"), "dQw4w9WgXcQ")
     }
 
+    func testMobileHost() {
+        XCTAssertEqual(YouTubeURL.videoID(from: "https://m.youtube.com/watch?v=dQw4w9WgXcQ"), "dQw4w9WgXcQ")
+    }
+
+    func testLegacyVPath() {
+        XCTAssertEqual(YouTubeURL.videoID(from: "https://www.youtube.com/v/dQw4w9WgXcQ"), "dQw4w9WgXcQ")
+    }
+
     func testMusicSubdomain() {
         XCTAssertEqual(YouTubeURL.videoID(from: "https://music.youtube.com/watch?v=dQw4w9WgXcQ"), "dQw4w9WgXcQ")
     }
