@@ -223,4 +223,79 @@ final class YouTubePlaylistTests: XCTestCase {
         let json = YouTubePlaylist.extractBracedObject(in: html, afterMarker: "ytInitialData")
         XCTAssertEqual(json, #"{"a":{"b":"}"},"c":1}"#)
     }
+
+    /// YouTube has shipped both lockups and `playlistVideoRenderer` on the same page during
+    /// shape rollouts. Document order must survive, and a lockup that repeats a legacy id
+    /// must not duplicate the library row.
+    func testMixedLockupAndLegacyKeepsDocumentOrderAndDedupes() {
+        let html = """
+        ytInitialData = {"contents":{"items":[
+          {"lockupViewModel":{"contentId":"aaaaaaaaaaa","contentType":"LOCKUP_CONTENT_TYPE_VIDEO",
+            "metadata":{"lockupMetadataViewModel":{"title":{"content":"Lockup first"}}}}},
+          {"playlistVideoRenderer":{"videoId":"bbbbbbbbbbb","title":{"simpleText":"Legacy second"}}},
+          {"lockupViewModel":{"contentId":"aaaaaaaaaaa","contentType":"LOCKUP_CONTENT_TYPE_VIDEO",
+            "metadata":{"lockupMetadataViewModel":{"title":{"content":"Lockup duplicate"}}}}},
+          {"playlistVideoRenderer":{"videoId":"ccccccccccc","title":{"simpleText":"Legacy third"}}}
+        ]}};
+        """
+        let contents = YouTubePlaylist.parse(html: html)
+        XCTAssertEqual(contents.items.map(\.videoID), ["aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc"])
+        XCTAssertEqual(contents.items.map(\.title), ["Lockup first", "Legacy second", "Legacy third"])
+    }
+
+    /// `playlistMetadataRenderer` is missing on some surfaces; the header / microformat
+    /// titles are what ImportHub shows as the collection name.
+    func testTitleFallsBackToPlaylistHeaderRenderer() {
+        let html = """
+        ytInitialData = {
+          "header": { "playlistHeaderRenderer": { "title": { "runs": [ { "text": "Header Mix" } ] } } },
+          "contents": { "items": [
+            { "playlistVideoRenderer": { "videoId": "aaaaaaaaaaa", "title": { "simpleText": "A" } } }
+          ] }
+        };
+        """
+        XCTAssertEqual(YouTubePlaylist.parse(html: html).title, "Header Mix")
+    }
+
+    func testTitleFallsBackToMicroformat() {
+        let html = """
+        ytInitialData = {
+          "microformat": { "microformatDataRenderer": { "title": "Micro Mix" } },
+          "contents": { "items": [
+            { "playlistVideoRenderer": { "videoId": "aaaaaaaaaaa" } }
+          ] }
+        };
+        """
+        XCTAssertEqual(YouTubePlaylist.parse(html: html).title, "Micro Mix")
+    }
+
+    /// An empty continuation token used to look like "keep paging" to the resolver.
+    func testEmptyContinuationTokenIsIgnored() {
+        let html = """
+        ytInitialData = {"contents":{"items":[
+          {"lockupViewModel":{"contentId":"aaaaaaaaaaa","contentType":"LOCKUP_CONTENT_TYPE_VIDEO"}},
+          {"continuationItemViewModel":{"continuationCommand":{"token":""}}}
+        ]}};
+        """
+        XCTAssertNil(YouTubePlaylist.parse(html: html).continuationToken)
+    }
+
+    /// A lockup duration badge can be hostile ISO-looking clock text. Parse must skip it
+    /// rather than trap while walking the overlay tree.
+    func testLockupHostileClockDoesNotTrap() {
+        let html = """
+        ytInitialData = {"contents":{"items":[
+          {"lockupViewModel":{
+            "contentId":"aaaaaaaaaaa",
+            "contentType":"LOCKUP_CONTENT_TYPE_VIDEO",
+            "contentImage":{"overlays":[{"text":"999999999999999999:59:59"}]},
+            "metadata":{"lockupMetadataViewModel":{"title":{"content":"Hostile"}}}
+          }}
+        ]}};
+        """
+        let contents = YouTubePlaylist.parse(html: html)
+        XCTAssertEqual(contents.items.map(\.videoID), ["aaaaaaaaaaa"])
+        XCTAssertEqual(contents.items[0].title, "Hostile")
+        XCTAssertNil(contents.items[0].lengthSeconds)
+    }
 }
