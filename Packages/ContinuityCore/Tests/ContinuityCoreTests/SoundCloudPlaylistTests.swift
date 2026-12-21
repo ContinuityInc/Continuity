@@ -102,4 +102,49 @@ final class SoundCloudPlaylistTests: XCTestCase {
         XCTAssertEqual(SoundCloudPlaylist.normalizedTitle("Glue (Bicep Remix) | Free DL"), "Glue (Bicep Remix)")
         XCTAssertEqual(SoundCloudPlaylist.normalizedTitle("(OUT NOW)"), "(OUT NOW)")   // never empties a title
     }
+
+    /// Album vs playlist labelling: `is_album` is missing on some set pages, so `set_type`
+    /// decides. Albums/EPs sync as collections; a false `isAlbum` would treat them as playlists.
+    func testSetTypeDetectsAlbumWhenIsAlbumMissing() {
+        func html(setType: String) -> String {
+            """
+            <script>window.__sc_hydration = [{"hydratable":"playlist","data":{"id":1,"kind":"playlist","title":"Set","set_type":"\(setType)","tracks":[{"id":1,"kind":"track","title":"One","duration":1000}]}}];</script>
+            """
+        }
+        XCTAssertEqual(SoundCloudPlaylist.parsePlaylist(html: html(setType: "album"))?.isAlbum, true)
+        XCTAssertEqual(SoundCloudPlaylist.parsePlaylist(html: html(setType: "playlist"))?.isAlbum, false)
+        XCTAssertEqual(SoundCloudPlaylist.parsePlaylist(html: html(setType: "ep"))?.isAlbum, true)
+    }
+
+    /// Stub fetches return `{collection:[…]}` from some API-v2 surfaces. Treating only a
+    /// top-level array as valid would drop the rest of a long set.
+    func testParsesTracksResponseCollectionWrapperAndStringIDs() {
+        let json = """
+        {"collection":[{"id":"55","kind":"track","title":"Three","duration":1000,"user":{"username":"u"}}]}
+        """
+        let tracks = SoundCloudPlaylist.parseTracksResponse(Data(json.utf8))
+        XCTAssertEqual(tracks.map(\.id), [55])
+        XCTAssertEqual(tracks[0].title, "Three")
+    }
+
+    /// Webpack bundles emit `clientId:"…"` and `client_id="…"`. Missing either marker means
+    /// stub ids never fetch and the playlist truncates after the hydrated prefix.
+    func testClientIDWebpackAndQuotedEqualsMarkers() {
+        XCTAssertEqual(
+            SoundCloudPlaylist.clientID(inScript: #"var e={clientId:"AbCdEfGhIjKlMnOpQrStUvWxYz012345"};"#),
+            "AbCdEfGhIjKlMnOpQrStUvWxYz012345"
+        )
+        XCTAssertEqual(
+            SoundCloudPlaylist.clientID(inScript: #"client_id="zyxwvutsrqponmlkjihgfedcba543210""#),
+            "zyxwvutsrqponmlkjihgfedcba543210"
+        )
+    }
+
+    func testScriptURLsAcceptSingleQuotedSrc() {
+        let html = #"<script src='https://a-v2.sndcdn.com/assets/9.js'></script>"#
+        XCTAssertEqual(
+            SoundCloudPlaylist.scriptURLs(html: html).map(\.absoluteString),
+            ["https://a-v2.sndcdn.com/assets/9.js"]
+        )
+    }
 }

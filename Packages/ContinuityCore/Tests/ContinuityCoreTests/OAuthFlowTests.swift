@@ -97,4 +97,20 @@ final class OAuthFlowTests: XCTestCase {
         // No expiry → trusted until the API says otherwise.
         XCTAssertFalse(ServiceCredentials(accessToken: "Z").isExpiring())
     }
+
+    /// Some token endpoints stringify `expires_in`. Dropping the string branch leaves
+    /// `expiresAt` nil, so `isExpiring` never fires and YouTube/Spotify links die after an hour.
+    func testTokenResponseParsesStringExpiresIn() throws {
+        let json = #"{"access_token":"A","expires_in":"3600","refresh_token":"R"}"#
+        let response = try XCTUnwrap(OAuthFlow.parseTokenResponse(Data(json.utf8)))
+        XCTAssertEqual(response.expiresIn, 3600)
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        XCTAssertEqual(ServiceCredentials(response, now: now).expiresAt, now.addingTimeInterval(3600))
+
+        XCTAssertNil(OAuthFlow.parseTokenResponse(Data(#"{"access_token":"","expires_in":3600}"#.utf8)))
+
+        let unparsed = try XCTUnwrap(OAuthFlow.parseTokenResponse(Data(#"{"access_token":"A","expires_in":"nope"}"#.utf8)))
+        XCTAssertEqual(unparsed.accessToken, "A")
+        XCTAssertNil(unparsed.expiresIn)
+    }
 }

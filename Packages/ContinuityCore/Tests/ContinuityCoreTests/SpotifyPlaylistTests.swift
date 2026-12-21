@@ -52,4 +52,51 @@ final class SpotifyPlaylistTests: XCTestCase {
     func testReturnsEmptyWithoutNextData() {
         XCTAssertTrue(SpotifyPlaylist.parse(html: "<html>no data</html>").isEmpty)
     }
+
+    /// Embed entities have shipped `title` (no `name`) and omitted `entityType` on tracks.
+    /// Requiring either would empty anonymous playlist imports.
+    func testParsesTitleFallbackAndOmitsMissingEntityType() {
+        let html = """
+        <script id="__NEXT_DATA__" type="application/json">
+        {"props":{"pageProps":{"state":{"data":{"entity":{
+          "title":"Mix",
+          "trackList":[
+            {"title":"Blinding Lights","subtitle":"The Weeknd","duration":200040},
+            {"title":"Some Podcast","subtitle":"A Host","duration":600000,"entityType":"episode"},
+            {"title":"","subtitle":"Nobody","duration":1000}
+          ]
+        }}}}}}
+        </script>
+        """
+        let contents = SpotifyPlaylist.parse(html: html)
+        XCTAssertEqual(contents.name, "Mix")
+        XCTAssertEqual(contents.tracks.count, 1)
+        XCTAssertEqual(contents.tracks[0].title, "Blinding Lights")
+        XCTAssertEqual(contents.tracks[0].artist, "The Weeknd")
+        XCTAssertEqual(contents.tracks[0].durationSeconds, 200)
+    }
+
+    /// Single-track embeds often use `entityType` + `subtitle` + `duration_ms` instead of
+    /// `type` / `artists` / `duration`. Empty subtitle must not become an artist string.
+    func testParsesTrackEmbedSubtitleAndDurationMs() {
+        let html = """
+        <script id="__NEXT_DATA__" type="application/json">
+        {"props":{"pageProps":{"state":{"data":{"entity":{"entityType":"track","title":"Blinding Lights","subtitle":"The Weeknd","duration_ms":200040}}}}}}
+        </script>
+        """
+        XCTAssertEqual(
+            SpotifyPlaylist.parseTrack(html: html),
+            SpotifyTrack(title: "Blinding Lights", artist: "The Weeknd", durationSeconds: 200)
+        )
+
+        let emptySubtitle = """
+        <script id="__NEXT_DATA__" type="application/json">
+        {"props":{"pageProps":{"state":{"data":{"entity":{"type":"track","name":"Solo","subtitle":"","duration":1000}}}}}}
+        </script>
+        """
+        XCTAssertEqual(
+            SpotifyPlaylist.parseTrack(html: emptySubtitle),
+            SpotifyTrack(title: "Solo", artist: nil, durationSeconds: 1)
+        )
+    }
 }
