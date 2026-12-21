@@ -154,6 +154,48 @@ final class CatalogSearchTests: XCTestCase {
         XCTAssertEqual(dict["media"], "music")
     }
 
+    /// Artist-lookup JSON is a mixed bag. Album rows that omit `wrapperType`/`kind` still
+    /// carry `collectionId` and must beat the song branch (no `trackId` would otherwise → nil).
+    func testParseAlbumEchoWithoutWrapperType() {
+        let album = CatalogSearch.parseHit([
+            "collectionId": 1440881047,
+            "collectionName": "DAMN.",
+            "artistName": "Kendrick Lamar",
+            "collectionExplicitness": "explicit",
+            "trackCount": 14,
+        ])
+        XCTAssertEqual(album?.kind, .album)
+        XCTAssertEqual(album?.id, 1440881047)
+        XCTAssertEqual(album?.explicitness, .explicit)
+        XCTAssertEqual(album?.trackCount, 14)
+    }
+
+    func testRankAlbumsPrefersExplicitCollection() {
+        let cleaned = CatalogSearch.Hit(
+            id: 1440881722, kind: .album, title: "DAMN.", artist: "Kendrick Lamar",
+            explicitness: .cleaned
+        )
+        let explicit = CatalogSearch.Hit(
+            id: 1440881047, kind: .album, title: "DAMN.", artist: "Kendrick Lamar",
+            explicitness: .explicit
+        )
+        let ranked = CatalogSearch.rankAlbums(
+            query: "DAMN. Kendrick",
+            batches: [[cleaned], [explicit]],
+            limit: 5
+        )
+        XCTAssertEqual(ranked.first?.id, 1440881047)
+        XCTAssertFalse(ranked.contains { $0.id == 1440881722 })
+    }
+
+    func testLookupQueryItemsDoNotForceExplicit() {
+        let items = CatalogSearch.lookupQueryItems(id: 1440881047, entity: "album", limit: 5)
+        let dict = Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value) })
+        XCTAssertEqual(dict["entity"], "album")
+        XCTAssertEqual(dict["country"], "us")
+        XCTAssertFalse(items.contains { $0.name == "explicit" })
+    }
+
     func testNoiseTokensDemoteKaraokeOverRealMatch() {
         let query = CatalogSearch.normalize("fucking problems asap rocky")
         let tokens = CatalogSearch.tokenSet(query)

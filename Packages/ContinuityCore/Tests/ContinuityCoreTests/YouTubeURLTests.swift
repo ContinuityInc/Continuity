@@ -83,4 +83,21 @@ final class YouTubeURLTests: XCTestCase {
         XCTAssertFalse(YouTubeURL.isValidVideoID("tooLongVideoIDxx"))
         XCTAssertTrue(YouTubeURL.isValidVideoID("abc-_123XYZ"))
     }
+
+    /// Liked (`LL`) and Watch Later (`WL`) are 2 chars — below the 10…50 playlist window —
+    /// so paste currently returns nil. Tightening to 11 chars would also drop short PL/UU ids.
+    func testPlaylistIDLengthWindow() {
+        XCTAssertNil(YouTubeURL.playlistID(from: "https://www.youtube.com/playlist?list=LL"))
+        XCTAssertNil(YouTubeURL.playlistID(from: "https://www.youtube.com/playlist?list=WL"))
+        XCTAssertTrue(YouTubeURL.isValidPlaylistID("PLabcdef12"))          // 10
+        XCTAssertFalse(YouTubeURL.isValidPlaylistID("PLabcdef1"))          // 9
+        XCTAssertTrue(YouTubeURL.isValidPlaylistID(String(repeating: "P", count: 50)))
+        XCTAssertFalse(YouTubeURL.isValidPlaylistID(String(repeating: "P", count: 51)))
+        XCTAssertFalse(YouTubeURL.isValidPlaylistID("PLabcdef1é"))         // non-ASCII lookalike
+    }
+
+    func testTrimsWhitespaceAndAcceptsWwwYoutuBe() {
+        XCTAssertEqual(YouTubeURL.videoID(from: "  \nhttps://youtu.be/dQw4w9WgXcQ  "), "dQw4w9WgXcQ")
+        XCTAssertEqual(YouTubeURL.videoID(from: "https://www.youtu.be/dQw4w9WgXcQ"), "dQw4w9WgXcQ")
+    }
 }

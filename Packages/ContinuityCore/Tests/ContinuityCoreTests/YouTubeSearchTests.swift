@@ -150,4 +150,60 @@ final class YouTubeSearchTests: XCTestCase {
         """
         XCTAssertEqual(YouTubeSearch.firstVideoID(html: html), "kPa7bsKwL-c")
     }
+
+    // MARK: Multi-section ranked path + richItemRenderer
+    //
+    // Live results pages put Did-you-mean / ads in the first `itemSectionRenderer` and wrap
+    // videos in `richItemRenderer.content`. Ranked lookup must walk every section and still
+    // pick the first video — Spotify / Apple Music re-source is "top YouTube hit".
+
+    func testRankedPathSkipsLeadingNonVideoSection() {
+        let html = """
+        <script>var ytInitialData = {
+          "contents": { "twoColumnSearchResultsRenderer": { "primaryContents": { "sectionListRenderer": { "contents": [
+            { "itemSectionRenderer": { "contents": [
+              { "didYouMeanRenderer": { "correctedQuery": { "simpleText": "die with a smile" } } }
+            ] } },
+            { "itemSectionRenderer": { "contents": [
+              { "videoRenderer": { "videoId": "kPa7bsKwL-c" } },
+              { "videoRenderer": { "videoId": "dQw4w9WgXcQ" } }
+            ] } }
+          ] } } } }
+        };</script>
+        """
+        XCTAssertEqual(YouTubeSearch.outcome(html: html), .found("kPa7bsKwL-c"))
+        XCTAssertEqual(YouTubeSearch.firstVideoID(html: html), "kPa7bsKwL-c")
+    }
+
+    func testRankedPathUnwrapsRichItemRendererAndKeepsOrder() {
+        let html = """
+        <script>var ytInitialData = {
+          "contents": { "twoColumnSearchResultsRenderer": { "primaryContents": { "sectionListRenderer": { "contents": [
+            { "itemSectionRenderer": { "contents": [
+              { "richItemRenderer": { "content": { "videoRenderer": { "videoId": "kPa7bsKwL-c" } } } },
+              { "richItemRenderer": { "content": { "videoRenderer": { "videoId": "dQw4w9WgXcQ" } } } }
+            ] } }
+          ] } } } }
+        };</script>
+        """
+        XCTAssertEqual(YouTubeSearch.outcome(html: html), .found("kPa7bsKwL-c"))
+        XCTAssertEqual(YouTubeSearch.firstVideoID(html: html), "kPa7bsKwL-c")
+    }
+
+    func testRankedPathWithOnlyDidYouMeanAndPlaylistsIsNoResults() {
+        let html = """
+        <script>var ytInitialData = {
+          "contents": { "twoColumnSearchResultsRenderer": { "primaryContents": { "sectionListRenderer": { "contents": [
+            { "itemSectionRenderer": { "contents": [
+              { "didYouMeanRenderer": { "correctedQuery": { "simpleText": "mix" } } }
+            ] } },
+            { "itemSectionRenderer": { "contents": [
+              { "lockupViewModel": { "contentId": "PLTHISISNOTA", "contentType": "LOCKUP_CONTENT_TYPE_PLAYLIST" } }
+            ] } }
+          ] } } } }
+        };</script>
+        """
+        XCTAssertEqual(YouTubeSearch.outcome(html: html), .noResults)
+        XCTAssertNil(YouTubeSearch.firstVideoID(html: html))
+    }
 }

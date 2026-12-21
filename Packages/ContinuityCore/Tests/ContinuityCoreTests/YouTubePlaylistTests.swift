@@ -298,4 +298,35 @@ final class YouTubePlaylistTests: XCTestCase {
         XCTAssertEqual(contents.items[0].title, "Hostile")
         XCTAssertNil(contents.items[0].lengthSeconds)
     }
+
+    /// The flatter legacy `continuationItemRenderer` still ships on some clients. Pagination
+    /// must pick up its token, and a lockup with no `contentType` is the rollout shape — it
+    /// is still a video. InnerTube config needs both key and client version or browse 400s.
+    func testLegacyContinuationRendererAndPartialYtcfg() {
+        let html = """
+        <script>ytcfg.set({"INNERTUBE_API_KEY":"AIzaONLYKEY"});</script>
+        <script>var ytInitialData = {"contents":{"items":[
+          {"lockupViewModel":{"contentId":"aaaaaaaaaaa"}},
+          {"continuationItemRenderer":{"continuationEndpoint":{
+            "continuationCommand":{"token":"LEGACYTOKEN"}
+          }}}
+        ]}};</script>
+        """
+        let contents = YouTubePlaylist.parse(html: html)
+        XCTAssertEqual(contents.items.map(\.videoID), ["aaaaaaaaaaa"])
+        XCTAssertEqual(contents.continuationToken, "LEGACYTOKEN")
+        XCTAssertNil(YouTubePlaylist.innerTubeConfig(html: html))
+    }
+
+    func testInnerTubeConfigRequiresBothKeys() {
+        let both = """
+        ytcfg.set({"INNERTUBE_API_KEY":"AIzaTESTKEY123","INNERTUBE_CLIENT_VERSION":"2.20260708.00.00"});
+        """
+        XCTAssertEqual(
+            YouTubePlaylist.innerTubeConfig(html: both),
+            InnerTubeConfig(apiKey: "AIzaTESTKEY123", clientVersion: "2.20260708.00.00")
+        )
+        XCTAssertNil(YouTubePlaylist.innerTubeConfig(html: #"ytcfg.set({"INNERTUBE_API_KEY":""});"#))
+        XCTAssertNil(YouTubePlaylist.innerTubeConfig(html: #"ytcfg.set({"INNERTUBE_CLIENT_VERSION":"2.20260708.00.00"});"#))
+    }
 }
