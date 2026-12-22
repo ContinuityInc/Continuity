@@ -27,6 +27,26 @@ public enum PlaybackClock {
         return seconds.isFinite && seconds > 0 ? seconds : 0
     }
 
+    /// True when `seconds` is a real track length. Non-finite values (NaN / ±inf from
+    /// `length / 0` on an unset sample rate) and non-positive lengths count as missing so
+    /// a poisoned `Track.durationSeconds` can heal from the file on the next load.
+    public static func isUsableDuration(_ seconds: Double) -> Bool {
+        seconds.isFinite && seconds > 0
+    }
+
+    /// Prefer a stored model duration when it is usable; otherwise the file's. Always
+    /// finite and non-negative — a poisoned stored value plus an unreadable file is 0,
+    /// never infinity that traps SwiftUI layout (`Theme.time`, the scrubber).
+    public static func resolvedDuration(stored: Double, fileDuration: Double) -> Double {
+        if isUsableDuration(stored) { return stored }
+        return isUsableDuration(fileDuration) ? fileDuration : 0
+    }
+
+    /// Whether ingest/playback should overwrite a stored length with the file's.
+    public static func shouldReplaceStoredDuration(stored: Double, fileDuration: Double) -> Bool {
+        !isUsableDuration(stored) && isUsableDuration(fileDuration)
+    }
+
     /// Frame range to schedule when seeking a file to `seconds`.
     ///
     /// Clamps into the file before converting: `Double → Int64` traps on infinity/NaN/out of

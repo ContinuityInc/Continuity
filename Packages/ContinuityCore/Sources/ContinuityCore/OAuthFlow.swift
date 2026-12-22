@@ -293,3 +293,55 @@ public enum OAuthProviders {
         )
     }
 }
+
+/// Generation-gated write-back for an in-flight token refresh.
+///
+/// `ServiceAuthManager` bumps a per-service generation on persist and sign-out, and
+/// captures the value when a refresh starts. A refresh that finishes after Disconnect
+/// (or a newer sign-in) must not write the old tokens back into the Keychain, and a
+/// late rejection must not sign out the newer account.
+public enum OAuthRefreshCommit {
+    public enum Success: Equatable, Sendable {
+        /// Generation still matches — persist the refresh response.
+        case persist
+        /// User signed in again (or credentials were replaced) while the request was in flight.
+        case useExisting(accessToken: String)
+        /// User signed out while the request was in flight.
+        case signedOut
+    }
+
+    public enum Failure: Equatable, Sendable {
+        /// Transient error — keep the account, let the caller retry.
+        case rethrowRetryable
+        /// This refresh's credentials were rejected — disconnect that account.
+        case invalidate
+        /// A newer sign-in won the race; hand back its token instead of disconnecting it.
+        case useExisting(accessToken: String)
+        /// User signed out (or credentials vanished) while the request was in flight.
+        case signedOut
+    }
+
+    public static func onSuccess(
+        startedAtGeneration: Int,
+        currentGeneration: Int,
+        currentAccessToken: String?
+    ) -> Success {
+        guard startedAtGeneration == currentGeneration else {
+            if let token = currentAccessToken { return .useExisting(accessToken: token) }
+            return .signedOut
+        }
+        return .persist
+    }
+
+    public static func onFailure(
+        startedAtGeneration: Int,
+        currentGeneration: Int,
+        currentAccessToken: String?,
+        isRetryable: Bool
+    ) -> Failure {
+        if isRetryable { return .rethrowRetryable }
+        if startedAtGeneration == currentGeneration { return .invalidate }
+        if let token = currentAccessToken { return .useExisting(accessToken: token) }
+        return .signedOut
+    }
+}

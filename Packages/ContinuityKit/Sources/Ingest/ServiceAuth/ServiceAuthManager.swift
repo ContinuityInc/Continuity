@@ -137,29 +137,48 @@ public final class ServiceAuthManager {
         let generation = credentialGeneration[service, default: 0]
         let task = Task<String, Error> { [weak self] in
             guard let self else { throw IngestError.notSignedIn(service) }
+            let response: OAuthFlow.TokenResponse
             do {
-                let response = try await self.postToken(
+                response = try await self.postToken(
                     provider: provider,
                     body: OAuthFlow.refreshRequestBody(config: provider, refreshToken: refreshToken)
                 )
-                // The user signed out (or back in) while the token request was in flight.
-                // Persisting now would write the old account back into the Keychain.
-                guard self.credentialGeneration[service, default: 0] == generation else {
-                    if let newer = self.credentials[service] { return newer.accessToken }
-                    throw IngestError.notSignedIn(service)
-                }
-                let refreshed = current.refreshed(with: response)
-                self.persist(refreshed, for: service)
-                return refreshed.accessToken
             } catch let error as IngestError where error.isRetryable {
                 throw error   // transient: keep the account, let the caller retry later
             } catch {
                 // Only tear down the credentials this refresh was for, never a newer sign-in.
-                if self.credentialGeneration[service, default: 0] == generation {
+                switch OAuthRefreshCommit.onFailure(
+                    startedAtGeneration: generation,
+                    currentGeneration: self.credentialGeneration[service, default: 0],
+                    currentAccessToken: self.credentials[service]?.accessToken,
+                    isRetryable: false
+                ) {
+                case .rethrowRetryable:
+                    throw error
+                case .invalidate:
                     authLog.error("\(service.rawValue, privacy: .public) refresh rejected — disconnecting: \(String(describing: error), privacy: .public)")
                     self.invalidate(service)
+                    throw IngestError.notSignedIn(service)
+                case .useExisting(let token):
+                    return token
+                case .signedOut:
+                    throw IngestError.notSignedIn(service)
                 }
-                if let newer = self.credentials[service] { return newer.accessToken }
+            }
+            // The user signed out (or back in) while the token request was in flight.
+            // Persisting now would write the old account back into the Keychain.
+            switch OAuthRefreshCommit.onSuccess(
+                startedAtGeneration: generation,
+                currentGeneration: self.credentialGeneration[service, default: 0],
+                currentAccessToken: self.credentials[service]?.accessToken
+            ) {
+            case .persist:
+                let refreshed = current.refreshed(with: response)
+                self.persist(refreshed, for: service)
+                return refreshed.accessToken
+            case .useExisting(let token):
+                return token
+            case .signedOut:
                 throw IngestError.notSignedIn(service)
             }
         }

@@ -98,6 +98,65 @@ final class OAuthFlowTests: XCTestCase {
         XCTAssertFalse(ServiceCredentials(accessToken: "Z").isExpiring())
     }
 
+    // MARK: refresh / sign-out generation race (PR #208)
+
+    /// A refresh that started under generation N must persist only if nothing replaced
+    /// the credentials in the meantime — otherwise Disconnect is undone in the Keychain.
+    func testRefreshSuccessPersistsOnlyOnMatchingGeneration() {
+        XCTAssertEqual(
+            OAuthRefreshCommit.onSuccess(
+                startedAtGeneration: 3, currentGeneration: 3, currentAccessToken: "old"),
+            .persist
+        )
+        XCTAssertEqual(
+            OAuthRefreshCommit.onSuccess(
+                startedAtGeneration: 3, currentGeneration: 4, currentAccessToken: "newer"),
+            .useExisting(accessToken: "newer")
+        )
+        XCTAssertEqual(
+            OAuthRefreshCommit.onSuccess(
+                startedAtGeneration: 3, currentGeneration: 4, currentAccessToken: nil),
+            .signedOut
+        )
+    }
+
+    /// A late rejection must disconnect only the account this refresh was for. A retryable
+    /// network blip never tears the account down, even if the user is still signed in.
+    func testRefreshFailureInvalidatesOnlyMatchingGeneration() {
+        XCTAssertEqual(
+            OAuthRefreshCommit.onFailure(
+                startedAtGeneration: 1, currentGeneration: 1,
+                currentAccessToken: "old", isRetryable: false),
+            .invalidate
+        )
+        XCTAssertEqual(
+            OAuthRefreshCommit.onFailure(
+                startedAtGeneration: 1, currentGeneration: 2,
+                currentAccessToken: "newer", isRetryable: false),
+            .useExisting(accessToken: "newer")
+        )
+        XCTAssertEqual(
+            OAuthRefreshCommit.onFailure(
+                startedAtGeneration: 1, currentGeneration: 2,
+                currentAccessToken: nil, isRetryable: false),
+            .signedOut
+        )
+        XCTAssertEqual(
+            OAuthRefreshCommit.onFailure(
+                startedAtGeneration: 1, currentGeneration: 1,
+                currentAccessToken: "old", isRetryable: true),
+            .rethrowRetryable
+        )
+        // Sign-out during a transient failure: still retryable, never a disconnect of a
+        // newer account (generation already moved).
+        XCTAssertEqual(
+            OAuthRefreshCommit.onFailure(
+                startedAtGeneration: 1, currentGeneration: 2,
+                currentAccessToken: nil, isRetryable: true),
+            .rethrowRetryable
+        )
+    }
+
     /// Some token endpoints stringify `expires_in`. Dropping the string branch leaves
     /// `expiresAt` nil, so `isExpiring` never fires and YouTube/Spotify links die after an hour.
     func testTokenResponseParsesStringExpiresIn() throws {

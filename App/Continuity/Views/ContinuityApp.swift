@@ -2,6 +2,7 @@ import SwiftUI
 import Ingest
 import Playback
 import Domain
+import ContinuityCore
 import SwiftData
 import os
 
@@ -26,7 +27,7 @@ struct ContinuityApp: App {
         let container = Self.makeContainer(schema: schema)
         // Seeding latches a defaults flag; doing it into the throwaway in-memory library would
         // leave the real store unseeded once it opens again.
-        if !LibraryStore.isDegraded {
+        if OrphanFilePolicy.shouldSeedSampleLibrary(libraryIsDegraded: LibraryStore.isDegraded) {
             SampleData.seed(into: container.mainContext)
         }
         self.container = container

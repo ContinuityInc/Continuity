@@ -1,6 +1,7 @@
 import Foundation
 import Domain
 import SwiftData
+import ContinuityCore
 import os
 
 /// Removes cached files (imported audio + separated stems + extracted artwork) for deleted
@@ -20,9 +21,9 @@ public enum LibraryCleanup {
     @MainActor
     public static func removeOrphanedFiles(keys: [String], in context: ModelContext) {
         // Unknown survivors → keep everything; a shared key may still belong to a live track.
-        guard let referenced = referencedStemKeys(in: context) else { return }
-        let orphaned = Set(keys).subtracting(referenced)
-        guard !orphaned.isEmpty else { return }
+        guard let orphaned = OrphanFilePolicy.keysToRemove(
+            candidates: Set(keys), referenced: referencedStemKeys(in: context)
+        ), !orphaned.isEmpty else { return }
         Task.detached(priority: .utility) { removeCachedFiles(keys: orphaned) }
     }
 

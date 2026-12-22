@@ -69,6 +69,46 @@ final class PlaybackClockTests: XCTestCase {
         }
     }
 
+    // MARK: usable / resolved stored duration (PR #205)
+
+    func testIsUsableDurationRejectsNonFiniteAndNonPositive() {
+        XCTAssertTrue(PlaybackClock.isUsableDuration(180))
+        XCTAssertTrue(PlaybackClock.isUsableDuration(0.001))
+        XCTAssertFalse(PlaybackClock.isUsableDuration(0))
+        XCTAssertFalse(PlaybackClock.isUsableDuration(-1))
+        XCTAssertFalse(PlaybackClock.isUsableDuration(.nan))
+        XCTAssertFalse(PlaybackClock.isUsableDuration(.infinity))
+        XCTAssertFalse(PlaybackClock.isUsableDuration(-.infinity))
+    }
+
+    /// Older ingest wrote `length / sampleRate` with an unset rate → `.infinity` on the
+    /// Track. That must count as missing so the file's real length can heal the row
+    /// instead of the deck resolving to 0 (or SwiftUI trapping on inf in `Theme.time`).
+    func testResolvedDurationHealsPoisonedStoredValueFromFile() {
+        XCTAssertEqual(PlaybackClock.resolvedDuration(stored: .infinity, fileDuration: 213), 213)
+        XCTAssertEqual(PlaybackClock.resolvedDuration(stored: .nan, fileDuration: 213), 213)
+        XCTAssertEqual(PlaybackClock.resolvedDuration(stored: -.infinity, fileDuration: 213), 213)
+        XCTAssertEqual(PlaybackClock.resolvedDuration(stored: 0, fileDuration: 213), 213)
+        XCTAssertEqual(PlaybackClock.resolvedDuration(stored: -5, fileDuration: 213), 213)
+        // A usable stored length wins even if the file header also has one.
+        XCTAssertEqual(PlaybackClock.resolvedDuration(stored: 180, fileDuration: 213), 180)
+        // Both unusable → 0, never a non-finite that traps layout.
+        XCTAssertEqual(PlaybackClock.resolvedDuration(stored: .infinity, fileDuration: 0), 0)
+        XCTAssertEqual(PlaybackClock.resolvedDuration(stored: .nan, fileDuration: .nan), 0)
+        XCTAssertTrue(PlaybackClock.resolvedDuration(stored: .infinity, fileDuration: .nan).isFinite)
+    }
+
+    func testShouldReplaceStoredDurationOnlyWhenFileCanHeal() {
+        XCTAssertTrue(PlaybackClock.shouldReplaceStoredDuration(stored: .infinity, fileDuration: 213))
+        XCTAssertTrue(PlaybackClock.shouldReplaceStoredDuration(stored: 0, fileDuration: 213))
+        XCTAssertFalse(PlaybackClock.shouldReplaceStoredDuration(stored: 180, fileDuration: 213))
+        XCTAssertFalse(PlaybackClock.shouldReplaceStoredDuration(stored: .infinity, fileDuration: 0))
+        XCTAssertFalse(PlaybackClock.shouldReplaceStoredDuration(stored: .nan, fileDuration: .nan))
+        // Synth decks have no file: unusable stored length is *not* replaced (callers
+        // fall back to a 30s loop instead of writing 0 onto the model).
+        XCTAssertFalse(PlaybackClock.shouldReplaceStoredDuration(stored: .infinity, fileDuration: 0))
+    }
+
     // MARK: segment
 
     func testSegmentSeeksInsideFile() throws {

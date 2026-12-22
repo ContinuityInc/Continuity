@@ -422,7 +422,7 @@ public final class PreparationQueue {
     /// Whether the stored duration is a real length. Non-finite values count as missing so a row
     /// poisoned by an older build (`length / 0` stored `.infinity`) heals on the next backfill.
     static func hasUsableDuration(_ track: Track) -> Bool {
-        track.durationSeconds.isFinite && track.durationSeconds > 0
+        PlaybackClock.isUsableDuration(track.durationSeconds)
     }
 
     /// A file's length in seconds, or nil when its format can't say. Goes through
@@ -433,7 +433,7 @@ public final class PreparationQueue {
         let seconds = PlaybackClock.durationSeconds(
             frameLength: file.length, sampleRate: file.processingFormat.sampleRate
         )
-        return seconds > 0 ? seconds : nil
+        return PlaybackClock.isUsableDuration(seconds) ? seconds : nil
     }
 
     /// Whether the track still shows the "YouTube Video (abc123)" placeholder from a bare-ID add.

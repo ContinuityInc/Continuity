@@ -4,6 +4,7 @@ import Combine
 import Ingest
 import Playback
 import Domain
+import ContinuityCore
 import SwiftData
 
 /// Top-level shell: the app always opens onto the minimal Now Playing page, resuming the
@@ -104,7 +105,7 @@ struct RootView: View {
                 }
                 // Never sweep against the in-memory stand-in: it references nothing, so every
                 // cached song would look orphaned.
-                if !LibraryStore.isDegraded {
+                if OrphanFilePolicy.shouldSweep(libraryIsDegraded: LibraryStore.isDegraded) {
                     LibraryCleanup.sweepOrphanedFiles(in: modelContext)
                 }
                 // Restore the last song before walking the library for resume/sync — otherwise

@@ -157,7 +157,7 @@ final class Deck {
             let buffer = ToneSynth.makeLoop(seed: track.gradientSeed, format: synthFormat)
             scheduled = accompPlayer.guardedScheduleLoopingBuffer(buffer)
             let modelDuration = track.durationSeconds
-            loadedDuration = modelDuration.isFinite && modelDuration > 0 ? modelDuration : 30
+            loadedDuration = PlaybackClock.isUsableDuration(modelDuration) ? modelDuration : 30
         }
         // A failed schedule means the engine died under us; flag it exactly like an engine
         // stop so `ensureCurrentLoaded` reschedules before the next play.
@@ -286,10 +286,10 @@ final class Deck {
         // A non-finite stored value (written by an older ingest path) counts as missing, so the
         // file's real length replaces it instead of the deck resolving to 0 for good.
         let stored = track.durationSeconds
-        let storedIsUsable = stored.isFinite && stored > 0
-        if !storedIsUsable, fileDuration > 0 { track.durationSeconds = fileDuration }
-        let resolved = storedIsUsable ? stored : fileDuration
-        return resolved.isFinite && resolved > 0 ? resolved : 0
+        if PlaybackClock.shouldReplaceStoredDuration(stored: stored, fileDuration: fileDuration) {
+            track.durationSeconds = fileDuration
+        }
+        return PlaybackClock.resolvedDuration(stored: stored, fileDuration: fileDuration)
     }
 
     private func stemURL(_ relativePath: String?) -> URL? {
