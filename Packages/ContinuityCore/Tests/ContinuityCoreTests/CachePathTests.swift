@@ -22,5 +22,43 @@ final class CachePathTests: XCTestCase {
         XCTAssertNil(CachePath.sanitizedContainer("../x"))
         XCTAssertNil(CachePath.sanitizedContainer("exe"))
         XCTAssertEqual(CachePath.coercedContainer("nope"), "m4a")
+        XCTAssertEqual(CachePath.sanitizedContainer("  wav\n"), "wav")
+    }
+
+    /// Writers (AudioCache / StemCache) collapse every unsafe persisted key onto one
+    /// sentinel so a `../` SwiftData value cannot resolve outside the cache directory.
+    /// Two corrupt keys colliding on `rejected` is the intended fail-closed behaviour.
+    func testSafeCacheKeyCollapsesTraversalOntoRejectedSentinel() {
+        XCTAssertEqual(CachePath.safeCacheKey("dQw4w9WgXcQ"), "dQw4w9WgXcQ")
+        XCTAssertEqual(CachePath.safeCacheKey("550e8400-e29b-41d4-a716-446655440000"),
+                       "550e8400-e29b-41d4-a716-446655440000")
+        XCTAssertEqual(CachePath.safeCacheKey("../escape"), CachePath.rejectedFileName)
+        XCTAssertEqual(CachePath.safeCacheKey("foo/bar"), CachePath.rejectedFileName)
+        XCTAssertEqual(CachePath.safeCacheKey("foo\\bar"), CachePath.rejectedFileName)
+        XCTAssertEqual(CachePath.safeCacheKey(""), CachePath.rejectedFileName)
+        XCTAssertEqual(CachePath.safeCacheKey(".."), CachePath.rejectedFileName)
+        XCTAssertEqual(CachePath.safeCacheKey("C:escape"), CachePath.rejectedFileName)
+        XCTAssertEqual(CachePath.safeCacheKey("a\0b"), CachePath.rejectedFileName)
+        XCTAssertEqual(CachePath.rejectedFileName, "rejected")
+    }
+
+    /// Stem filenames are `<key>-vocals` / `<key>-accompaniment`. Matching anywhere in
+    /// the name used to chop a legal YouTube id like `abcd-vocals` (11 chars) down to
+    /// `abcd`, so the budget/sweep pass would evict or delete a different track's stems.
+    func testStemKeyFromBaseNameIsSuffixOnly() {
+        XCTAssertEqual(CachePath.stemKey(fromBaseName: "dQw4w9WgXcQ-vocals"), "dQw4w9WgXcQ")
+        XCTAssertEqual(CachePath.stemKey(fromBaseName: "dQw4w9WgXcQ-accompaniment"), "dQw4w9WgXcQ")
+        // The bug: first-occurrence / `contains` matching would return "abcd".
+        XCTAssertEqual(CachePath.stemKey(fromBaseName: "abcd-vocals-vocals"), "abcd-vocals")
+        XCTAssertEqual(CachePath.stemKey(fromBaseName: "xy-accompaniment-accompaniment"),
+                       "xy-accompaniment")
+        XCTAssertNil(CachePath.stemKey(fromBaseName: "dQw4w9WgXcQ"))
+        XCTAssertNil(CachePath.stemKey(fromBaseName: "song-vocals-backup"))
+        XCTAssertNil(CachePath.stemKey(fromBaseName: "vocals"))
+        XCTAssertNil(CachePath.stemKey(fromBaseName: ""))
+        // Exact marker-only name: remainder is empty; callers still run it through safeCacheKey.
+        XCTAssertEqual(CachePath.stemKey(fromBaseName: "-vocals"), "")
+        XCTAssertEqual(CachePath.safeCacheKey(CachePath.stemKey(fromBaseName: "-vocals") ?? ""),
+                       CachePath.rejectedFileName)
     }
 }

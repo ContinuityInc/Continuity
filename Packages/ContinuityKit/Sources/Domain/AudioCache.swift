@@ -29,7 +29,7 @@ public enum AudioCache {
 
     /// The on-disk URL for a given video's audio, e.g. `.../ContinuityAudio/<videoID>.<container>`.
     public static func fileURL(videoID: String, container: String) -> URL {
-        let safeID = CachePath.isSafeFileName(videoID) ? videoID : "rejected"
+        let safeID = CachePath.safeCacheKey(videoID)
         let safeContainer = CachePath.coercedContainer(container)
         return directory.appendingPathComponent("\(safeID).\(safeContainer)")
     }

@@ -63,18 +63,13 @@ public enum StemCache {
     /// Writers emit `Track.stemKey` (YouTube video ID or UUID); readers must not trust a
     /// corrupted SwiftData value with `..`/`/` the way `AudioCache.fileURL` already doesn't.
     private static func safeKey(_ key: String) -> String {
-        CachePath.isSafeFileName(key) ? key : "rejected"
+        CachePath.safeCacheKey(key)
     }
 
     /// Extracts the cache key from a stem file's base name ("<key>-vocals" / "<key>-accompaniment").
-    /// Suffix-only on purpose: a YouTube video ID can itself contain "-vocals"/"-accompaniment"
-    /// as a substring, so anywhere-in-name matching would mangle the key (and the sweep/budget
-    /// logic built on it would misclassify — or delete — valid stems).
+    /// Suffix-only — see `CachePath.stemKey(fromBaseName:)`.
     public static func key(fromStemBaseName base: String) -> String? {
-        for marker in ["-vocals", "-accompaniment"] where base.hasSuffix(marker) {
-            return String(base.dropLast(marker.count))
-        }
-        return nil
+        CachePath.stemKey(fromBaseName: base)
     }
 
     /// Deletes all stem files for a key, across format generations (m4a + legacy caf).
