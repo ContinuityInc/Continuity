@@ -4,9 +4,10 @@ import Foundation
 /// (`youtube.com/results?search_query=…`). Used to re-source a Spotify track as YouTube audio.
 ///
 /// YouTube embeds results as `ytInitialData`; the ranked list lives in an ordered array under
-/// `twoColumnSearchResultsRenderer`. We read the first `videoRenderer` (or new-style
-/// `lockupViewModel`) in rank order, falling back to the first one found anywhere if YouTube
-/// changes the path. **No networking** — the app layer fetches the HTML; pinned by unit tests.
+/// `twoColumnSearchResultsRenderer`. We read the first `videoRenderer` / `compactVideoRenderer`
+/// / video `lockupViewModel` in rank order (unwrapping `richItemRenderer.content`), falling
+/// back to the first one found anywhere if YouTube changes the path. **No networking** — the
+/// app layer fetches the HTML; pinned by unit tests.
 public enum YouTubeSearch {
 
     /// What a fetched search page actually told us. A bare `nil` video ID conflates two opposite
@@ -65,10 +66,19 @@ public enum YouTubeSearch {
         return result
     }
 
-    /// Extracts a valid 11-char video ID from a `videoRenderer` or (video) `lockupViewModel` item.
+    /// Extracts a valid 11-char video ID from one ranked/fallback item.
+    ///
+    /// Live results wrap each organic row in `richItemRenderer.content`; mobile search uses
+    /// `compactVideoRenderer`. Playlist lockups are skipped so an 11-char playlist id cannot
+    /// win the Spotify / Apple Music re-source.
     private static func videoID(fromItem item: Any) -> String? {
         guard let dict = item as? [String: Any] else { return nil }
-        if let renderer = dict["videoRenderer"] as? [String: Any],
+        if let wrapped = dict["richItemRenderer"] as? [String: Any],
+           let content = wrapped["content"] {
+            return videoID(fromItem: content)
+        }
+        if let renderer = (dict["videoRenderer"] as? [String: Any])
+            ?? (dict["compactVideoRenderer"] as? [String: Any]),
            let id = renderer["videoId"] as? String,
            YouTubeURL.isValidVideoID(id) {
             return id

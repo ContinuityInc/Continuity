@@ -206,4 +206,62 @@ final class YouTubeSearchTests: XCTestCase {
         XCTAssertEqual(YouTubeSearch.outcome(html: html), .noResults)
         XCTAssertNil(YouTubeSearch.firstVideoID(html: html))
     }
+
+    /// A Shorts / "People also search" shelf is a `richSectionRenderer` *before* organic
+    /// results. Fallback DFS would take that shelf video (`SHELFVIDEO1` is a valid 11-char
+    /// id). Ranked lookup must unwrap `richItemRenderer` in the later `itemSectionRenderer`
+    /// and keep the organic hit — otherwise Spotify / Apple Music re-source the wrong song.
+    func testRankedRichItemsBeatALeadingShelfVideo() {
+        let html = """
+        <script>var ytInitialData = {
+          "contents": { "twoColumnSearchResultsRenderer": { "primaryContents": { "sectionListRenderer": { "contents": [
+            { "richSectionRenderer": { "content": { "richShelfRenderer": { "contents": [
+              { "richItemRenderer": { "content": { "videoRenderer": { "videoId": "SHELFVIDEO1" } } } }
+            ] } } } },
+            { "itemSectionRenderer": { "contents": [
+              { "richItemRenderer": { "content": { "lockupViewModel": {
+                  "contentId": "kPa7bsKwL-c",
+                  "contentType": "LOCKUP_CONTENT_TYPE_VIDEO"
+              } } } },
+              { "richItemRenderer": { "content": { "videoRenderer": { "videoId": "dQw4w9WgXcQ" } } } }
+            ] } }
+          ] } } } }
+        };</script>
+        """
+        XCTAssertEqual(YouTubeSearch.outcome(html: html), .found("kPa7bsKwL-c"))
+        XCTAssertEqual(YouTubeSearch.firstVideoID(html: html), "kPa7bsKwL-c")
+    }
+
+    /// Wrapped playlist lockups must not consume the ranked slot; the next organic
+    /// `compactVideoRenderer` (mobile search) is the hit.
+    func testRankedRichItemsSkipWrappedPlaylistThenPickCompactVideo() {
+        let html = """
+        <script>var ytInitialData = {
+          "contents": { "twoColumnSearchResultsRenderer": { "primaryContents": { "sectionListRenderer": { "contents": [
+            { "itemSectionRenderer": { "contents": [
+              { "richItemRenderer": { "content": { "lockupViewModel": {
+                  "contentId": "PLTHISISNOTA",
+                  "contentType": "LOCKUP_CONTENT_TYPE_PLAYLIST"
+              } } } },
+              { "richItemRenderer": { "content": { "compactVideoRenderer": { "videoId": "kPa7bsKwL-c" } } } }
+            ] } }
+          ] } } } }
+        };</script>
+        """
+        XCTAssertEqual(YouTubeSearch.firstVideoID(html: html), "kPa7bsKwL-c")
+    }
+
+    func testRankedCompactVideoRendererKeepsOrder() {
+        let html = """
+        <script>var ytInitialData = {
+          "contents": { "twoColumnSearchResultsRenderer": { "primaryContents": { "sectionListRenderer": { "contents": [
+            { "itemSectionRenderer": { "contents": [
+              { "compactVideoRenderer": { "videoId": "kPa7bsKwL-c" } },
+              { "compactVideoRenderer": { "videoId": "dQw4w9WgXcQ" } }
+            ] } }
+          ] } } } }
+        };</script>
+        """
+        XCTAssertEqual(YouTubeSearch.outcome(html: html), .found("kPa7bsKwL-c"))
+    }
 }

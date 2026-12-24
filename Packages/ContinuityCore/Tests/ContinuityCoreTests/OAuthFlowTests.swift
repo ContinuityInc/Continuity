@@ -60,6 +60,15 @@ final class OAuthFlowTests: XCTestCase {
         XCTAssertThrowsError(try OAuthFlow.parseCallback(noCode, expectedState: "st")) {
             XCTAssertEqual($0 as? OAuthFlow.CallbackError, .missingCode)
         }
+        // Empty `code=` is the same miss as omitting it — exchanging "" 400s the token endpoint.
+        let emptyCode = URL(string: "continuity://auth/spotify?code=&state=st")!
+        XCTAssertThrowsError(try OAuthFlow.parseCallback(emptyCode, expectedState: "st")) {
+            XCTAssertEqual($0 as? OAuthFlow.CallbackError, .missingCode)
+        }
+        let described = URL(string: "continuity://auth/spotify?error=access_denied&error_description=user%20cancelled&state=st")!
+        XCTAssertThrowsError(try OAuthFlow.parseCallback(described, expectedState: "st")) {
+            XCTAssertEqual($0 as? OAuthFlow.CallbackError, .providerError("user cancelled"))
+        }
     }
 
     func testTokenRequestBodies() {

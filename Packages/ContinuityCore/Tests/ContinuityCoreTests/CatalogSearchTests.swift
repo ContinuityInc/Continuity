@@ -24,6 +24,16 @@ final class CatalogSearchTests: XCTestCase {
         XCTAssertEqual(CatalogSearch.stripExplicitMarkers("Song - Explicit"), "Song")
     }
 
+    /// Share sheets and typed queries use `|` / `/` as often as `-`. Missing those
+    /// separators skips the artist-leading variant and iTunes Search ranks covers first.
+    func testSplitTitleArtistAcceptsPipeAndSlash() {
+        XCTAssertEqual(CatalogSearch.splitTitleArtist("HUMBLE. | Kendrick Lamar")?.artist, "Kendrick Lamar")
+        XCTAssertEqual(CatalogSearch.splitTitleArtist("HUMBLE. / Kendrick Lamar")?.title, "HUMBLE.")
+        let variants = CatalogSearch.queryVariants(from: "HUMBLE. | Kendrick Lamar")
+        XCTAssertTrue(variants.contains("Kendrick Lamar HUMBLE."))
+        XCTAssertLessThanOrEqual(variants.count, 4)
+    }
+
     // MARK: Parsing
 
     func testParseSongAndAlbumAndArtist() {
